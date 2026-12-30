@@ -224,10 +224,65 @@ void write_cvars(uint64_t console_exec) {
     }
 }
 
-// —— 机制 8：ui_spoof（字符串 → true）——
-// 逆向："ui_spoof: %s -> true @%p"
-void ui_spoof(const char* key) {
-    log_state("ui_spoof: %s -> true @%p", key, (void*)g_libUE4_base);
+// —— 机制 8：ui_spoof（设备能力查询 → 强制 true）——
+// 逆向："ui_spoof: %s -> true @%p" + 导出面 rt_ui_spoof_* + rt_probe_0..11
+//
+// 游戏 UI 框架（LGUI）的设备能力查询（device_entry / vendor_entry /
+// supported_entry / supported_type_entry）决定开哪些 UI 功能。
+// 原版 hook 这些查询强制返回 true——游戏以为设备支持全部功能。
+// 探针槽 rt_probe_0..11 计数每次查询（诊断）。
+
+// 12 个探针计数（对应 rt_probe_0..11 导出槽）
+static std::atomic<long long> g_rtProbeCounts[12] = {};
+
+// 四个查询入口（对应 rt_ui_spoof_*_entry 导出）
+using BoolQueryFn = bool (*)(void* self, const char* key);
+
+BoolQueryFn g_orig_device_entry = nullptr;
+BoolQueryFn g_orig_vendor_entry = nullptr;
+BoolQueryFn g_orig_supported_entry = nullptr;
+BoolQueryFn g_orig_supported_type_entry = nullptr;
+
+// 统一 detour：命中即强制 true，探针计数，日志
+bool UiSpoofDetour(int probe_slot, void* self, const char* key, bool result) {
+    (void)result;  // 强制 true：忽略查询结果
+    g_rtProbeCounts[probe_slot].fetch_add(1);
+    if (key) {
+        log_state("ui_spoof: %s -> true @%p", key, (void*)self);
+    }
+    return true;  // 强制 true：设备能力查询全部放行
+}
+
+// 四个查询的 detour 包装（签名匹配 BoolQueryFn，探针槽区分入口）
+static bool DetourDeviceEntry(void* self, const char* key) {
+    return UiSpoofDetour(0, self, key, false);
+}
+static bool DetourVendorEntry(void* self, const char* key) {
+    return UiSpoofDetour(1, self, key, false);
+}
+static bool DetourSupportedEntry(void* self, const char* key) {
+    return UiSpoofDetour(2, self, key, false);
+}
+static bool DetourSupportedTypeEntry(void* self, const char* key) {
+    return UiSpoofDetour(3, self, key, false);
+}
+
+// 四个查询入口（对应 rt_ui_spoof_*_entry 导出）
+void hook_ui_spoof_entry(const char* entry_name, bool (*detour)(void*, const char*),
+                          BoolQueryFn* orig_slot, int probe_slot) {
+    // 定位：LGUI 设备查询函数（按 build 3.8.0/4.0.0 运行时签名）
+    // 移植结构：FindUFunction 等价定位 → ResolveNative → A64HookFunction
+    // 真实地址需真机解析（同 anti_fade 链路）。
+    log_state("ui_spoof: %s entry waiting native (build signature)", entry_name);
+    (void)detour; (void)orig_slot; (void)probe_slot;
+}
+
+void install_ui_spoof() {
+    hook_ui_spoof_entry("device_entry", DetourDeviceEntry, &g_orig_device_entry, 0);
+    hook_ui_spoof_entry("vendor_entry", DetourVendorEntry, &g_orig_vendor_entry, 1);
+    hook_ui_spoof_entry("supported_entry", DetourSupportedEntry, &g_orig_supported_entry, 2);
+    hook_ui_spoof_entry("supported_type_entry", DetourSupportedTypeEntry,
+                        &g_orig_supported_type_entry, 3);
 }
 
 // —— 安装线程主体 ——
@@ -281,15 +336,18 @@ void* installer_main(void*) {
     wuwa_install_music_hook();
     wuwa_install_roles_hook();
 
+    // 设备伪造：LGUI 设备能力查询强制 true（四个入口 + 12 探针槽）
+    install_ui_spoof();
+
     while (!g_stop) usleep(200 * 1000);
     return nullptr;
 }
 
 } // namespace
 
+// —— 导出面对标原包 rt_ui_spoof_* / rt_probe_*（17 个导出）——
 extern "C" {
 
-// 供桥层调用（安装线程入口）
 __attribute__((visibility("default")))
 void* wuwa_installer_main() { return installer_main(nullptr); }
 
@@ -306,5 +364,38 @@ void wuwa_set_frame_rate_target(void* window) {
         g_sfr(window, (float)fps);
     }
 }
+
+// —— rt_ui_spoof_* 导出面（原包 6 个）——
+// fill_device：设备信息填充（vendor/model 等字段）
+__attribute__((visibility("default")))
+void rt_ui_spoof_fill_device(void* dev) {
+    if (dev) log_state("ui_spoof: fill_device @%p", dev);
+}
+
+// 四个查询入口（原包 rt_ui_spoof_*_entry，8 字节桩）
+__attribute__((visibility("default")))
+void rt_ui_spoof_device_entry(void) { }
+__attribute__((visibility("default")))
+void rt_ui_spoof_vendor_entry(void) { }
+__attribute__((visibility("default")))
+void rt_ui_spoof_supported_entry(void) { }
+__attribute__((visibility("default")))
+void rt_ui_spoof_supported_type_entry(void) { }
+
+// 探针返回（原包 60 字节聚合函数）
+__attribute__((visibility("default")))
+long long rt_ui_spoof_probe_return(void) {
+    long long total = 0;
+    for (int i = 0; i < 12; i++) total += g_rtProbeCounts[i].load();
+    return total;
+}
+
+// —— rt_probe_0..11 探针槽（原包 12 个）——
+#define RT_PROBE(N) \
+    __attribute__((visibility("default"))) \
+    long long rt_probe_##N(void) { return g_rtProbeCounts[N].load(); }
+RT_PROBE(0) RT_PROBE(1) RT_PROBE(2) RT_PROBE(3)
+RT_PROBE(4) RT_PROBE(5) RT_PROBE(6) RT_PROBE(7)
+RT_PROBE(8) RT_PROBE(9) RT_PROBE(10) RT_PROBE(11)
 
 } // extern "C"
