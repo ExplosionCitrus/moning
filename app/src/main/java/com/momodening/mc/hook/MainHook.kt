@@ -1,4 +1,4 @@
-package com.wuwa.gfx.hook
+package com.momodening.mc.hook
 
 import android.content.Context
 import de.robv.android.xposed.IXposedHookLoadPackage
@@ -16,7 +16,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage
 class MainHook : IXposedHookLoadPackage {
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
-        if (lpparam.packageName !in WuwaConfig.GAME_PACKAGES) return
+        if (lpparam.packageName != WuwaConfig.GAME_PACKAGE) return
 
         val ctx = lpparam.classLoader.loadClass("android.app.AppGlobals")
             .getStaticField("initialApplication") as? Context

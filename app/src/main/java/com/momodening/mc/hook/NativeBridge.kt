@@ -1,4 +1,4 @@
-package com.wuwa.gfx.hook
+package com.momodening.mc.hook
 
 import android.content.Context
 
@@ -6,10 +6,10 @@ import android.content.Context
  * 鸣潮原生 hook 桥。
  *
  * JNI 签名（自编 libwuwa_hook.so）：
- *   Java_com_wuwa_gfx_hook_MainHook_setConfigPaths
+ *   Java_com_momodening_mc_hook_MainHook_setConfigPaths
  *       (JNIEnv*, jobject, jstring state, jstring flag, jstring mode,
  *        jstring native120, jstring targetFps)
- *   Java_com_wuwa_gfx_hook_MainHook_shutdown()
+ *   Java_com_momodening_mc_hook_MainHook_shutdown()
  *
  * so 由 app/src/main/cpp/ 自编（hook_engine.cpp + hook_bridge.cpp），
  * CMake 产出 libwuwa_hook.so 打入 jniLibs。

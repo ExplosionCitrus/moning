@@ -1,4 +1,4 @@
-package com.wuwa.gfx.hook
+package com.momodening.mc.hook
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity

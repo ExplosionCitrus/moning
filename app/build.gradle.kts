@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.wuwa.gfx"
+    namespace = "com.momodening.mc"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.wuwa.gfx"
+        applicationId = "com.momodening.mc"
         minSdk = 26
         targetSdk = 34
         versionCode = 1

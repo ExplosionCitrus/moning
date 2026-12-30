@@ -1,4 +1,4 @@
-package com.wuwa.gfx.media
+package com.momodening.mc.media
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder

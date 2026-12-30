@@ -1,4 +1,4 @@
-package com.wuwa.gfx.hook
+package com.momodening.mc.hook
 
 import android.content.Context
 import android.util.Log
@@ -17,16 +17,12 @@ import java.io.File
 object WuwaConfig {
     private const val TAG = "WuwaGfx"
 
-    val GAME_PACKAGES = setOf(
-        "com.kurogame.mingchao",
-        "com.kurogame.mingchao.bilibili",
-        "com.kurogame.wutheringwaves.global",
-    )
+    const val GAME_PACKAGE = "com.kurogame.mingchao"
 
     /** 游戏 UserSettings 候选路径。 */
     fun gameIniCandidates(): List<File> {
         val out = mutableListOf<File>()
-        for (pkg in GAME_PACKAGES) {
+        for (pkg in listOf(GAME_PACKAGE)) {
             for (uid in listOf("0", "10")) {
                 val root = File("/data/user/$uid/$pkg")
                 if (!root.exists()) continue

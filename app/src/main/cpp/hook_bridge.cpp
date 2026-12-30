@@ -1,10 +1,10 @@
 // hook_bridge.cpp —— JNI 桥层（逆向自 libwuwa_hook.so 的行为复刻）
 //
-//   Java_com_wuwa_gfx_hook_MainHook_setConfigPaths
+//   Java_com_momodening_mc_hook_MainHook_setConfigPaths
 //       (JNIEnv*, jobject, jstring state, jstring flag, jstring mode,
 //        jstring native120, jstring targetFps)
 //       → 存 5 个全局路径 → strrchr 派生 anti_fade 路径 → 派生安装线程
-//   Java_com_wuwa_gfx_hook_MainHook_shutdown → 置停止标志
+//   Java_com_momodening_mc_hook_MainHook_shutdown → 置停止标志
 //   日志：__android_log_print(INFO, "WuwaHook", …) + 追加 state 文件
 #include <jni.h>
 #include <pthread.h>
@@ -108,7 +108,7 @@ extern "C" {
 
 // —— JNI 导出（签名与 v2.0.4 一致）——
 JNIEXPORT void JNICALL
-Java_com_wuwa_gfx_hook_MainHook_setConfigPaths(
+Java_com_momodening_mc_hook_MainHook_setConfigPaths(
         JNIEnv* env, jobject /*thiz*/,
         jstring state, jstring flag, jstring mode,
         jstring native120, jstring targetFps) {
@@ -136,7 +136,7 @@ Java_com_wuwa_gfx_hook_MainHook_setConfigPaths(
 }
 
 JNIEXPORT void JNICALL
-Java_com_wuwa_gfx_hook_MainHook_shutdown() {
+Java_com_momodening_mc_hook_MainHook_shutdown() {
     g_stop = 1;
 }
 
