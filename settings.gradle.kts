@@ -11,5 +11,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "wuwa-gfx"
+rootProject.name = "moning"
 include(":app")

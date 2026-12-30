@@ -1,4 +1,4 @@
-# 鸣潮画质助手 (wuwa-gfx)
+# moning（鸣潮画质助手）
 
 鸣潮画质增强 Xposed 模块（仅鸣潮 `com.kurogame.mingchao`）。自维护 git 仓库，
 自写全部源码：hook 引擎、JNI 桥、UE 反射层、登录链路、配置管理、DDS 解码器、预设模板。
