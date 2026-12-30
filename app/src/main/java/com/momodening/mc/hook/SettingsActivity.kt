@@ -39,7 +39,40 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { WuwaGfxTheme { SettingsScreen(launchGame = { launchGame() }) } }
+        // 登录音乐导入（对标原版 picker.launch(arrayOf("audio/*"))）
+        musicPickLauncher = registerForActivityResult(
+            ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri != null) importLoginMusic(uri)
+        }
+        setContent {
+            WuwaGfxTheme {
+                SettingsScreen(
+                    launchGame = { launchGame() },
+                    pickMusic = { musicPickLauncher?.launch(arrayOf("audio/*")) },
+                )
+            }
+        }
+    }
+
+    private var musicPickLauncher: ActivityResultLauncher<StringArray>? = null
+    private var pendingMusicImport: Uri? = null
+
+    private fun importLoginMusic(uri: Uri) {
+        // 复制到游戏工作目录（native 音乐 hook 读取 NteLoginMusic.wem）
+        Thread {
+            try {
+                val work = java.io.File(
+                    "/data/user/0/${WuwaConfig.GAME_PACKAGE}/files/wuwa_gfx",
+                ).apply { mkdirs() }
+                contentResolver.openInputStream(uri)?.use { input ->
+                    work.resolve("NteLoginMusic.wem").outputStream().use { input.copyTo(it) }
+                }
+                android.widget.Toast.makeText(this, "登录音乐已导入", android.widget.Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(this, "导入失败：${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }.start()
     }
 
     private fun launchGame() {
@@ -71,7 +104,7 @@ private fun SwitchRow(
 }
 
 @Composable
-private fun SettingsScreen(launchGame: () -> Unit) {
+private fun SettingsScreen(launchGame: () -> Unit, pickMusic: () -> Unit) {
     var fps by remember { mutableIntStateOf(60) }
     var preset by remember { mutableStateOf(WuwaConfig.Preset.HIGH) }
     var antiFade by remember { mutableStateOf(false) }
@@ -160,6 +193,10 @@ private fun SettingsScreen(launchGame: () -> Unit) {
         SwitchRow("anti_fade_global", antiFadeGlobal) { antiFadeGlobal = it }
         SwitchRow("设备伪造 ui_spoof（能力查询强制 true）", uiSpoof) { uiSpoof = it }
         SwitchRow("自定义登录音乐", loginMusic) { loginMusic = it }
+        Button(
+            onClick = pickMusic,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("导入登录音乐（.wem）") }
         SwitchRow("自定义背景图片", customBg) { customBg = it }
         SwitchRow("第一人称", firstPerson) { firstPerson = it }
         SwitchRow("启用高级画质参数", forceQuality) { forceQuality = it }
