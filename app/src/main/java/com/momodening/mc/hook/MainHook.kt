@@ -36,7 +36,8 @@ class MainHook : IXposedHookLoadPackage {
         WuwaConfig.gameIniCandidates()
             .forEach { WuwaConfig.writeFpsLimit(settings, it) }
 
-        // 通道二：native hook（setConfigPaths 派生 anti_fade 路径 + 安装线程）
+        // 通道二：native hook（setConfigPaths 5 参数 + strrchr 派生
+        // anti_fade / anti_fade_global / anti_fade_char 路径）
         NativeBridge.setConfigPaths(
             statePath = "${work.absolutePath}/state.txt",
             flagPath = "${work.absolutePath}/flag",

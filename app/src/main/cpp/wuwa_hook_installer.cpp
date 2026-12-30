@@ -258,9 +258,28 @@ void* installer_main(void*) {
         hook_score(0);
     }
 
-    // anti_fade 启用检测
+    // anti_fade 启用检测 + 反虚化安装（UE 反射链：HTAbilityCharacter.UpdateOpacityMaskVal
+    // / HTFadeComponent.UpdateFade → Mask/FadeDetour）
     bool anti_fade = g_antiFadePath[0] && access(g_antiFadePath, F_OK) == 0;
-    if (anti_fade) ui_spoof("anti_fade");
+    if (anti_fade) {
+        extern bool wuwa_init_reflection();
+        extern bool wuwa_install_antifade();
+        if (wuwa_init_reflection()) {
+            wuwa_install_antifade();
+        }
+    }
+
+    // UID 隐藏（UUIText::SetText + GetPathName 路径匹配）
+    if (g_antiFadeCharPath[0] && access(g_antiFadeCharPath, F_OK) == 0) {
+        extern bool wuwa_install_uid_hook();
+        wuwa_install_uid_hook();
+    }
+
+    // 登录链路：音乐（Wwise 流替换）+ 角色（Mono image load 替换）
+    extern bool wuwa_install_music_hook();
+    extern bool wuwa_install_roles_hook();
+    wuwa_install_music_hook();
+    wuwa_install_roles_hook();
 
     while (!g_stop) usleep(200 * 1000);
     return nullptr;

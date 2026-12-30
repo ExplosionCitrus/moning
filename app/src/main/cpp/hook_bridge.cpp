@@ -15,7 +15,7 @@
 #include <cstring>
 #include <string>
 
-#include "hook_engine.h"
+#include "And64InlineHook.hpp"
 
 // 安装器入口（定义于 wuwa_hook_installer.cpp，全局作用域）
 void* wuwa_installer_main();
