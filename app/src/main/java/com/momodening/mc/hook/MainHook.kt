@@ -28,7 +28,7 @@ class MainHook : IXposedHookLoadPackage {
         NativeBridge.loadHookLib(ctx)
 
         // 工作目录
-        val work = java.io.File("/data/local/tmp/wuwa_gfx_${System.nanoTime() xor 0x5DEECE66DL}")
+        val work = java.io.File("/data/local/tmp/moning_${System.nanoTime() xor 0x5DEECE66DL}")
         work.mkdirs()
 
         // 通道一：写 ini（FrameRateLimit）
