@@ -45,11 +45,18 @@ class SettingsActivity : ComponentActivity() {
         ) { uri ->
             if (uri != null) importLoginMusic(uri)
         }
+        // PC 衣装 ZIP 导入（对标原版 importPc(uri)）
+        zipPickLauncher = registerForActivityResult(
+            ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri != null) importPcZip(uri)
+        }
         setContent {
             WuwaGfxTheme {
                 SettingsScreen(
                     launchGame = { launchGame() },
                     pickMusic = { musicPickLauncher?.launch(arrayOf("audio/*")) },
+                    pickZip = { zipPickLauncher?.launch(arrayOf("application/zip")) },
                 )
             }
         }
@@ -57,6 +64,56 @@ class SettingsActivity : ComponentActivity() {
 
     private var musicPickLauncher: ActivityResultLauncher<StringArray>? = null
     private var pendingMusicImport: Uri? = null
+
+    // PC 衣装 ZIP 导入（对标原版 importPc(uri)）
+    private var zipPickLauncher: ActivityResultLauncher<StringArray>? = null
+
+    private fun importPcZip(uri: Uri) {
+        Thread {
+            try {
+                // 复制 ZIP 到工作目录
+                val work = java.io.File(
+                    "/data/user/0/${WuwaConfig.GAME_PACKAGE}/files/wuwa_gfx/mods",
+                ).apply { mkdirs() }
+                val zipFile = work.resolve("import_${System.currentTimeMillis()}.zip")
+                contentResolver.openInputStream(uri)?.use { input ->
+                    zipFile.outputStream().use { input.copyTo(it) }
+                }
+                if (!zipFile.isFile) {
+                    toast("导入失败：无法读取 ZIP")
+                    return@Thread
+                }
+                // 检查（对标 PcImport.inspect + PcCheck）
+                val source = PcImport.inspect(zipFile)
+                if (source == null) {
+                    toast("导入失败：不是有效的 WWMI ZIP")
+                    return@Thread
+                }
+                val check = if (source.models.isEmpty() && source.textures.isNotEmpty()) {
+                    PcMods.PcCheck.TEXTURE
+                } else if (source.models.isNotEmpty()) {
+                    PcMods.PcCheck.MODEL
+                } else {
+                    PcMods.PcCheck.SUPPORTED
+                }
+                val refs = PcImport.read(source)
+                toast(
+                    "导入：${source.title}\n" +
+                    "兼容：${check.zh}\n" +
+                    "贴图 ${source.textures.size} · 模型 ${source.models.size}" +
+                    if (refs != null) " · 引用 ${refs.size}" else "",
+                )
+            } catch (e: Exception) {
+                toast("导入失败：${e.message}")
+            }
+        }.start()
+    }
+
+    private fun toast(msg: String) {
+        runOnUiThread {
+            android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
 
     private fun importLoginMusic(uri: Uri) {
         // 复制到游戏工作目录（native 音乐 hook 读取 NteLoginMusic.wem）
@@ -104,7 +161,7 @@ private fun SwitchRow(
 }
 
 @Composable
-private fun SettingsScreen(launchGame: () -> Unit, pickMusic: () -> Unit) {
+private fun SettingsScreen(launchGame: () -> Unit, pickMusic: () -> Unit, pickZip: () -> Unit) {
     var fps by remember { mutableIntStateOf(60) }
     var preset by remember { mutableStateOf(WuwaConfig.Preset.HIGH) }
     var antiFade by remember { mutableStateOf(false) }
@@ -116,6 +173,10 @@ private fun SettingsScreen(launchGame: () -> Unit, pickMusic: () -> Unit) {
     var firstPerson by remember { mutableStateOf(false) }   // 第一人称
     var forceQuality by remember { mutableStateOf(false) }  // 高级画质参数
     var applied by remember { mutableStateOf(false) }
+
+    // MOD 衣装库（鸣潮角色换装）
+    var selectedMods by remember { mutableStateOf(listOf<PcMods.PcSelection>()) }
+    var modConflict by remember { mutableStateOf<PcMods.Conflict?>(null) }
 
     // Root 授权状态（对标原版 access.isRootAvailable / 重新检测并申请授权）
     var rootStatus by remember { mutableStateOf<RootDetector.RootStatus?>(null) }
@@ -197,9 +258,39 @@ private fun SettingsScreen(launchGame: () -> Unit, pickMusic: () -> Unit) {
             onClick = pickMusic,
             modifier = Modifier.fillMaxWidth(),
         ) { Text("导入登录音乐（.wem）") }
+
+        // —— PC 衣装导入（对标原版 importPc）——
+        Button(
+            onClick = pickZip,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("导入 PC 衣装（.zip）") }
         SwitchRow("自定义背景图片", customBg) { customBg = it }
         SwitchRow("第一人称", firstPerson) { firstPerson = it }
         SwitchRow("启用高级画质参数", forceQuality) { forceQuality = it }
+
+        // —— MOD 衣装库（鸣潮角色换装，最多两套）——
+        Text("MOD 衣装库", style = MaterialTheme.typography.titleMedium)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            PcMods.builtIns.forEach { mod ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(mod.title, modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = selectedMods.any { it.id == mod.id },
+                        onCheckedChange = {
+                            selectedMods = PcMods.toggle(selectedMods, mod)
+                            modConflict = PcMods.conflict(selectedMods)
+                        },
+                    )
+                }
+            }
+            modConflict?.let {
+                Text("⚠ ${it.zh}", style = MaterialTheme.typography.bodySmall)
+            }
+        }
 
         // —— 操作按钮 ——
         Button(
