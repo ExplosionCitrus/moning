@@ -22,7 +22,7 @@ class MainHook : IXposedHookLoadPackage {
             .getStaticField("initialApplication") as? Context
             ?: return
 
-        XposedBridge.log("WuwaGfx: game process $lpparam.packageName, installing hooks")
+        XposedBridge.log("Moning: game process $lpparam.packageName, installing hooks")
 
         // 通道二：自编 hook so（CMake 产出，随 APK 加载）
         NativeBridge.loadHookLib(ctx)

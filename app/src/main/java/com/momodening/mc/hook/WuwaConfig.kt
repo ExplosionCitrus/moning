@@ -15,7 +15,7 @@ import java.io.File
  * 预设资产：assets/wuwa/{low,medium,high}/Engine.ini 等（自写模板）。
  */
 object WuwaConfig {
-    private const val TAG = "WuwaGfx"
+    private const val TAG = "Moning"
 
     const val GAME_PACKAGE = "com.kurogame.mingchao"
 
@@ -64,7 +64,7 @@ object WuwaConfig {
 
     /** native hook 工作目录（与 MainHook.loadIntoGame 的 work 一致）。 */
     fun workDir(): File =
-        File("/data/user/0/$GAME_PACKAGE/files/wuwa_gfx").apply { mkdirs() }
+        File("/data/user/0/$GAME_PACKAGE/files/moning").apply { mkdirs() }
 
     /** 应用全部设置：ini 帧率 + native 开关文件（anti_fade/targetfps/native120/flag）。 */
     fun applyAll(settings: Settings, workDir: File = workDir()) {

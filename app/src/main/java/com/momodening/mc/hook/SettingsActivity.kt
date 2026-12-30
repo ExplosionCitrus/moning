@@ -52,7 +52,7 @@ class SettingsActivity : ComponentActivity() {
             if (uri != null) importPcZip(uri)
         }
         setContent {
-            WuwaGfxTheme {
+            MoningTheme {
                 SettingsScreen(
                     launchGame = { launchGame() },
                     pickMusic = { musicPickLauncher?.launch(arrayOf("audio/*")) },
@@ -73,7 +73,7 @@ class SettingsActivity : ComponentActivity() {
             try {
                 // 复制 ZIP 到工作目录
                 val work = java.io.File(
-                    "/data/user/0/${WuwaConfig.GAME_PACKAGE}/files/wuwa_gfx/mods",
+                    "/data/user/0/${WuwaConfig.GAME_PACKAGE}/files/moning/mods",
                 ).apply { mkdirs() }
                 val zipFile = work.resolve("import_${System.currentTimeMillis()}.zip")
                 contentResolver.openInputStream(uri)?.use { input ->
@@ -120,7 +120,7 @@ class SettingsActivity : ComponentActivity() {
         Thread {
             try {
                 val work = java.io.File(
-                    "/data/user/0/${WuwaConfig.GAME_PACKAGE}/files/wuwa_gfx",
+                    "/data/user/0/${WuwaConfig.GAME_PACKAGE}/files/moning",
                 ).apply { mkdirs() }
                 contentResolver.openInputStream(uri)?.use { input ->
                     work.resolve("NteLoginMusic.wem").outputStream().use { input.copyTo(it) }
@@ -140,7 +140,7 @@ class SettingsActivity : ComponentActivity() {
 }
 
 @Composable
-private fun WuwaGfxTheme(content: @Composable () -> Unit) {
+private fun MoningTheme(content: @Composable () -> Unit) {
     MaterialTheme(content = content)
 }
 
