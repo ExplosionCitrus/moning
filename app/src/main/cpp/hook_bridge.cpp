@@ -17,6 +17,9 @@
 
 #include "hook_engine.h"
 
+// 安装器入口（定义于 wuwa_hook_installer.cpp，全局作用域）
+void* wuwa_installer_main();
+
 namespace {
 
 char g_statePath[512] = {0};
@@ -68,38 +71,11 @@ void derive_antifade_paths() {
     g_paths_ready = 1;
 }
 
-// 安装线程主体：读配置文件 → hook_install 打补丁（占位目标，见下）
+// 安装线程主体：委托给逆向还原的完整安装器（wuwa_hook_installer.cpp）
+// —— libUE4 基址解析 / ANativeWindow_setFrameRate / Tick hook /
+//    score hook / pace_patch / r.Kuro.* cvar 写入 / ui_spoof。
 void* installer_main(void*) {
-    // 等待路径就绪
-    while (!g_paths_ready && !g_stop) usleep(50 * 1000);
-
-    // 各功能开关（读派生路径的文件内容，文件存在即启用）
-    bool anti_fade = access(g_antiFadePath, F_OK) == 0;
-    bool anti_fade_global = access(g_antiFadeGlobalPath, F_OK) == 0;
-    int target_fps = 60;
-    if (g_targetFpsPath[0]) {
-        FILE* f = fopen(g_targetFpsPath, "r");
-        (void)fscanf(f, "%d", &target_fps); fclose(f);
-    }
-
-    log_state("installer: anti_fade=%d global=%d fps=%d paths=%d",
-              anti_fade, anti_fade_global, target_fps, g_paths_ready);
-
-    // —— hook 目标占位：真实安装需游戏进程内符号解析（dl_iterate_phdr /
-    //    process_vm_readv 扫模块，v2.0.4 原版同此）。此处演示引擎调用路径：
-    //    目标函数须在游戏库 .text 内，replacement 指向本 so 导出的替换函数。
-    //
-    //    extern "C" void tick_cb();  // 导出替换函数（tick_trampoline 对标实现）
-    //    void* tr = nullptr;
-    //    if (hook_install(target, (void*)tick_cb, &tr)) { g_tick_ret = tr; }
-    //
-    // v2.0.4 导出面：rt_ui_spoof_fill_device / rt_ui_spoof_device_entry /
-    // rt_ui_spoof_vendor_entry / rt_ui_spoof_supported_entry /
-    // rt_ui_spoof_supported_type_entry / rt_ui_spoof_probe_return +
-    // rt_probe_0..11 探针槽（g_rtProbeCounts）。
-
-    while (!g_stop) usleep(200 * 1000);
-    return nullptr;
+    return wuwa_installer_main();
 }
 
 } // namespace

@@ -4,10 +4,11 @@ project(wuwa_hook CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# 引擎 + JNI 桥合成一个 so（对标 libwuwa_hook.so）
+# 引擎（公开源码 And64InlineHook）+ JNI 桥 + 逆向还原安装器
 add_library(wuwa_hook SHARED
-    hook_engine.cpp
+    And64InlineHook.cpp
     hook_bridge.cpp
+    wuwa_hook_installer.cpp
 )
 target_compile_options(wuwa_hook PRIVATE -O2 -fvisibility=hidden -ffunction-sections -fdata-sections)
 target_link_options(wuwa_hook PRIVATE -Wl,--gc-sections -Wl,-soname,libwuwa_hook.so)
