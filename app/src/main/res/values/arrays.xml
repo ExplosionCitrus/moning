@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- LSPosed 作用域：只勾选鸣潮，避免注入其它进程 -->
+    <string-array name="xposed_scope">
+        <item>com.kurogame.mingchao</item>
+    </string-array>
+</resources>

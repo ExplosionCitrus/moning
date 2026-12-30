@@ -94,18 +94,16 @@ object PcMods {
         fun label(english: Boolean) = if (english) zh else zh
     }
 
-    companion object {
-        /** 检查 MOD 源（简化版：转换前检查）。 */
-        fun inspect(prepared: Boolean, textureOnly: Boolean, models: Int, missing: Boolean,
-                    customShader: Boolean, weapon: Boolean): PcCheck = when {
-            prepared -> PcCheck.PREPARED
-            textureOnly && (models > 0) -> PcCheck.TEXTURE
-            missing -> PcCheck.MISSING
-            customShader -> PcCheck.SHADER
-            weapon -> PcCheck.WEAPON
-            models > 0 -> PcCheck.MODEL
-            else -> PcCheck.SUPPORTED
-        }
+    /** 检查 MOD 源（简化版：转换前检查）。 */
+    fun inspect(prepared: Boolean, textureOnly: Boolean, models: Int, missing: Boolean,
+                customShader: Boolean, weapon: Boolean): PcCheck = when {
+        prepared -> PcCheck.PREPARED
+        textureOnly && (models > 0) -> PcCheck.TEXTURE
+        missing -> PcCheck.MISSING
+        customShader -> PcCheck.SHADER
+        weapon -> PcCheck.WEAPON
+        models > 0 -> PcCheck.MODEL
+        else -> PcCheck.SUPPORTED
     }
 
     // —— 内置衣装（绯雪：marker + 完整性指纹）——

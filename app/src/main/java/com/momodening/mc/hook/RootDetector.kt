@@ -2,12 +2,12 @@ package com.momodening.mc.hook
 
 import java.io.BufferedReader
 import java.io.InputStreamReader
-import java.util.concurrent.TimeUnit
+import java.util.Base64
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 /**
- * Root 检测与授权（对标原版 RootDetector 规格：特征优先、命令兜底，
- * 一次 su 会话内完成全部探测，避免多次弹授权）。
+ * Root 检测与授权（特征优先、命令兜底，一次 su 会话内完成全部探测）。
  *
  * 检测项：id -u（授权判定）+ magisk/ksud/apd 版本 + 路径特征 + SELinux 状态。
  * Root 管理器识别：Magisk / KernelSU / KernelSU Next / SukiSU / APatch / 未知。
@@ -15,8 +15,13 @@ import java.util.Locale
 object RootDetector {
 
     enum class RootManager(val displayName: String) {
-        MAGISK("Magisk"), KERNELSU("KernelSU"), KERNELSU_NEXT("KernelSU Next"),
-        SUKISU("SukiSU"), APATCH("APatch"), UNKNOWN("未知"), NONE("未检测到"),
+        MAGISK("Magisk"),
+        KERNELSU("KernelSU"),
+        KERNELSU_NEXT("KernelSU Next"),
+        SUKISU("SukiSU"),
+        APATCH("APatch"),
+        UNKNOWN("未知"),
+        NONE("未检测到"),
     }
 
     data class RootStatus(
@@ -38,31 +43,55 @@ object RootDetector {
         echo '@@apd'; (apd -V 2>/dev/null) || true
         echo '@@paths'
         for p in /data/adb/ksu /data/adb/ap /data/adb/modules /data/adb/sukisu /sbin/magisk /debug_ramdisk/magisk /system/bin/magisk /system/bin/ksud /system/bin/apd; do
-          [ -e "$p" ] && echo "P:$p"
+          [ -e "${'$'}p" ] && echo "P:${'$'}p"
         done
         true
         echo '@@selinux'; (getenforce 2>/dev/null) || (cat /sys/fs/selinux/enforce 2>/dev/null) || true
         echo '@@props'; getprop ro.build.version.release; getprop ro.build.version.sdk
     """
 
-    /** 执行一次性 su 命令（授权弹窗由系统 su 处理）。 */
-    private fun suRun(command: String, timeoutMs: Long = 12_000): ShellResult {
+    data class ShellResult(val stdout: String, val ok: Boolean)
+
+    /**
+     * 执行一次性 su 命令。
+     *
+     * 旧实现先把输出流读干净再 waitFor：su 授权弹窗没人点时会永久阻塞，
+     * timeout 形同虚设。现在读流放到守护线程，超时直接 destroy。
+     */
+    private fun suRun(command: String, timeoutMs: Long = 15_000): ShellResult {
         return try {
             val proc = ProcessBuilder("su", "-c", command)
-                .redirectErrorStream(true).start()
-            val out = StringBuilder()
-            BufferedReader(InputStreamReader(proc.inputStream)).use { r ->
-                var line: String?
-                while (r.readLine().also { line = it } != null) out.appendLine(line)
+                .redirectErrorStream(true)
+                .start()
+            val out = StringBuffer()
+            val reader = Thread {
+                try {
+                    BufferedReader(InputStreamReader(proc.inputStream)).use { r ->
+                        var line = r.readLine()
+                        while (line != null) {
+                            out.append(line).append('\n')
+                            line = r.readLine()
+                        }
+                    }
+                } catch (_: Throwable) {
+                    // 流被 destroy 打断是预期路径
+                }
             }
+            reader.isDaemon = true
+            reader.start()
             val finished = proc.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
-            ShellResult(if (finished && proc.exitValue() == 0) out.toString() else "", finished)
-        } catch (_: Exception) {
+            if (!finished) {
+                proc.destroy()
+                reader.join(500)
+            }
+            ShellResult(
+                stdout = if (finished) out.toString() else "",
+                ok = finished && proc.exitValue() == 0,
+            )
+        } catch (_: Throwable) {
             ShellResult("", false)
         }
     }
-
-    data class ShellResult(val stdout: String, val ok: Boolean)
 
     private fun parseSections(stdout: String): Map<String, String> {
         val sections = mutableMapOf<String, String>()
@@ -123,16 +152,19 @@ object RootDetector {
         )
     }
 
-    /** su 读取文件（Root 写入兜底通道）。 */
-    fun suReadText(path: String): String? {
+    /** 执行一段 shell 脚本（root），返回是否成功。 */
+    fun execScript(script: String, timeoutMs: Long = 30_000): Boolean =
+        suRun(script, timeoutMs).ok
+
+    /** root 读文件。 */
+    fun readText(path: String): String? {
         val r = suRun("cat '$path' 2>/dev/null")
         return r.stdout.takeIf { r.ok && it.isNotEmpty() }
     }
 
-    /** su 写文件（Root 写入兜底通道，base64 传输避免引号问题）。 */
-    fun suWriteText(path: String, content: String): Boolean {
-        val b64 = java.util.Base64.getEncoder().encodeToString(content.toByteArray())
-        val r = suRun("echo '$b64' | base64 -d > '$path'")
-        return r.ok
+    /** root 写文件（base64 传输，避免引号/换行问题）。 */
+    fun writeText(path: String, content: String): Boolean {
+        val b64 = Base64.getEncoder().encodeToString(content.toByteArray())
+        return suRun("echo '$b64' | base64 -d > '$path'").ok
     }
 }

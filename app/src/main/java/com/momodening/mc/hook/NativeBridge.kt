@@ -1,46 +1,79 @@
 package com.momodening.mc.hook
 
-import android.content.Context
+import android.os.Process
+import de.robv.android.xposed.XposedBridge
+import de.robv.android.xposed.callbacks.XC_LoadPackage
+import java.io.File
 
 /**
  * 鸣潮原生 hook 桥。
  *
- * JNI 签名（自编 libwuwa_hook.so）：
- *   Java_com_momodening_mc_hook_MainHook_setConfigPaths
- *       (JNIEnv*, jobject, jstring state, jstring flag, jstring mode,
- *        jstring native120, jstring targetFps)
- *   Java_com_momodening_mc_hook_MainHook_shutdown()
- *
- * so 由 app/src/main/cpp/ 自编（hook_engine.cpp + hook_bridge.cpp），
- * CMake 产出 libwuwa_hook.so 打入 jniLibs。
+ * so 不能直接 System.loadLibrary：模块代码跑在鸣潮进程里，
+ * loadLibrary 会去游戏的 nativeLibraryDir 找，找不到模块 APK 里的 so。
+ * 这里优先用 LSPosed 提供的 lpparam.modulePath（<apk>!/lib/<abi>/libwuwa_hook.so）。
  */
 object NativeBridge {
-    @Volatile private var loaded = false
+    private const val LIB = "libwuwa_hook.so"
 
-    fun loadHookLib(ctx: Context) {
+    @Volatile
+    private var loaded = false
+
+    val available: Boolean get() = loaded
+
+    fun loadHookLib(lpparam: XC_LoadPackage.LoadPackageParam) {
         if (loaded) return
-        System.loadLibrary("wuwa_hook")
-        loaded = true
+        val abi = if (Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"
+        for (path in candidates(lpparam, abi)) {
+            try {
+                System.load(path)
+                loaded = true
+                XposedBridge.log("Moning: loaded $LIB from $path")
+                return
+            } catch (t: Throwable) {
+                XposedBridge.log("Moning: load failed ($path): $t")
+            }
+        }
+        XposedBridge.log("Moning: loadHookLib FAILED — native 通道不可用，仅通道一（ini）生效")
     }
 
-    /** 对应 MainHook_setConfigPaths：5 个路径参数进入 native 全局变量并派生安装线程。 */
+    private fun candidates(lpparam: XC_LoadPackage.LoadPackageParam, abi: String): List<String> {
+        val out = mutableListOf<String>()
+        val modulePath = try {
+            lpparam.javaClass.getField("modulePath").get(lpparam) as? String
+        } catch (_: Throwable) {
+            null
+        }
+        if (!modulePath.isNullOrEmpty()) {
+            out.add("$modulePath!/lib/$abi/$LIB")
+            val extracted = File(modulePath).parentFile?.resolve("lib/$abi/$LIB")
+            if (extracted != null && extracted.isFile) out.add(extracted.absolutePath)
+        }
+        out.add(LIB)
+        return out
+    }
+
     fun setConfigPaths(
-        statePath: String, flagPath: String, modePath: String,
-        native120Path: String, targetFpsPath: String,
+        statePath: String,
+        flagPath: String,
+        modePath: String,
+        native120Path: String,
+        targetFpsPath: String,
     ) {
         if (!loaded) return
-        _setConfigPaths(statePath, flagPath, modePath, native120Path, targetFpsPath)
+        nativeSetConfigPaths(statePath, flagPath, modePath, native120Path, targetFpsPath)
     }
 
-    /** 对应 MainHook_shutdown：置 g_stop 协作式停止标志。 */
     fun shutdown() {
-        if (!loaded) return
-        _shutdown()
+        if (loaded) nativeShutdown()
     }
 
-    private external fun _setConfigPaths(
-        state: String, flag: String, mode: String,
-        native120: String, targetFps: String,
+    private external fun nativeSetConfigPaths(
+        state: String,
+        flag: String,
+        mode: String,
+        native120: String,
+        targetFps: String,
     )
-    private external fun _shutdown()
+
+    private external fun nativeShutdown()
 }

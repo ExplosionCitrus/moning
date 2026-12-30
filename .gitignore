@@ -47,6 +47,8 @@ config-private/
 # 本地素材、预设和预编译模块
 app/src/main/jniLibs/
 app/src/main/assets/*
+# Xposed 入口清单必须入库，否则模块不会被 LSPosed 加载
+!app/src/main/assets/xposed_init
 !app/src/main/assets/licenses/
 !app/src/main/assets/silver/
 app/src/main/res/drawable*/mod_*.webp

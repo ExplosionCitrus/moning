@@ -28,22 +28,19 @@
 #include <atomic>
 
 #include "And64InlineHook.hpp"
+#include "wuwa_config.h"
+
+// 其它编译单元用 extern "C" 导出的安装入口。
+// 注意：必须声明在匿名 namespace 之外，否则会被当成内部链接的新函数。
+extern "C" bool wuwa_init_reflection();
+extern "C" bool wuwa_install_antifade();
+extern "C" bool wuwa_install_uid_hook();
+extern "C" bool wuwa_install_music_hook();
+extern "C" bool wuwa_install_roles_hook();
 
 namespace {
 
-char g_statePath[512] = {0};
-char g_flagPath[512] = {0};
-char g_modePath[512] = {0};
-char g_native120Path[512] = {0};
-char g_targetFpsPath[512] = {0};
-char g_antiFadePath[512] = {0};
-char g_antiFadeGlobalPath[512] = {0};
-char g_antiFadeCharPath[512] = {0};
-char g_currentCharPath[512] = {0};
-char g_charListPath[512] = {0};
-int g_paths_ready = 0;
-std::atomic<int> g_started{0};
-std::atomic<int> g_stop{0};
+// 配置路径统一由 hook_bridge.cpp 定义（见 wuwa_config.h）
 
 // 逆向出的全局（对应 _ZL14g_setFrameRate / _ZL9g_setPace）
 void* g_setFrameRate = nullptr;
@@ -287,7 +284,7 @@ void install_ui_spoof() {
 
 // —— 安装线程主体 ——
 void* installer_main(void*) {
-    while (!g_paths_ready && !g_stop) usleep(50 * 1000);
+    while (!g_paths_ready.load() && !g_stop.load()) usleep(50 * 1000);
 
     // 机制 1：libUE4 基址
     if (!find_libUE4(&g_libUE4_base)) {
@@ -317,22 +314,17 @@ void* installer_main(void*) {
     // / HTFadeComponent.UpdateFade → Mask/FadeDetour）
     bool anti_fade = g_antiFadePath[0] && access(g_antiFadePath, F_OK) == 0;
     if (anti_fade) {
-        extern bool wuwa_init_reflection();
-        extern bool wuwa_install_antifade();
         if (wuwa_init_reflection()) {
             wuwa_install_antifade();
         }
     }
 
     // UID 隐藏（UUIText::SetText + GetPathName 路径匹配）
-    if (g_antiFadeCharPath[0] && access(g_antiFadeCharPath, F_OK) == 0) {
-        extern bool wuwa_install_uid_hook();
+    if (g_hideUidPath[0] && access(g_hideUidPath, F_OK) == 0) {
         wuwa_install_uid_hook();
     }
 
     // 登录链路：音乐（Wwise 流替换）+ 角色（Mono image load 替换）
-    extern bool wuwa_install_music_hook();
-    extern bool wuwa_install_roles_hook();
     wuwa_install_music_hook();
     wuwa_install_roles_hook();
 
@@ -357,7 +349,7 @@ void* installer_main(void*) {
         }
     }
 
-    while (!g_stop) usleep(200 * 1000);
+    while (!g_stop.load()) usleep(200 * 1000);
     return nullptr;
 }
 

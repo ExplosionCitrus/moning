@@ -1,11 +1,12 @@
-// hook_bridge.cpp —— JNI 桥层（逆向自 libwuwa_hook.so 的行为复刻）
+// hook_bridge.cpp —— JNI 桥层 + 配置路径定义
 //
-//   Java_com_momodening_mc_hook_MainHook_setConfigPaths
+//   Java_com_momodening_mc_hook_NativeBridge_nativeSetConfigPaths
 //       (JNIEnv*, jobject, jstring state, jstring flag, jstring mode,
 //        jstring native120, jstring targetFps)
-//       → 存 5 个全局路径 → strrchr 派生 anti_fade 路径 → 派生安装线程
-//   Java_com_momodening_mc_hook_MainHook_shutdown → 置停止标志
-//   日志：__android_log_print(INFO, "WuwaHook", …) + 追加 state 文件
+//       → 存 5 个全局路径 → 按 state 所在目录派生开关文件 → 起安装线程
+//   Java_com_momodening_mc_hook_NativeBridge_nativeShutdown → 置停止标志
+//
+// 路径全局变量定义在本文件，安装线程通过 wuwa_config.h 的 extern 声明共用同一份。
 #include <jni.h>
 #include <pthread.h>
 #include <android/log.h>
@@ -13,15 +14,15 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
-#include <string>
+#include <atomic>
 
 #include "And64InlineHook.hpp"
+#include "wuwa_config.h"
 
-// 安装器入口（定义于 wuwa_hook_installer.cpp，全局作用域）
-void* wuwa_installer_main();
+// 安装器入口（定义于 wuwa_hook_installer.cpp，extern "C" 导出）
+extern "C" void* wuwa_installer_main();
 
-namespace {
-
+// —— 模块内唯一一份配置路径 ——
 char g_statePath[512] = {0};
 char g_flagPath[512] = {0};
 char g_modePath[512] = {0};
@@ -29,12 +30,15 @@ char g_native120Path[512] = {0};
 char g_targetFpsPath[512] = {0};
 char g_antiFadePath[512] = {0};
 char g_antiFadeGlobalPath[512] = {0};
-char g_antiFadeCharPath[512] = {0};
+char g_hideUidPath[512] = {0};
 char g_currentCharPath[512] = {0};
 char g_charListPath[512] = {0};
-int g_paths_ready = 0;
-volatile int g_started = 0;
-volatile int g_stop = 0;
+
+std::atomic<int> g_paths_ready{0};
+std::atomic<int> g_stop{0};
+static std::atomic<int> g_started{0};
+
+namespace {
 
 // 对标 _ZL5statePKcz：vsnprintf 格式化 → logcat + state 文件追加
 void log_state(const char* fmt, ...) {
@@ -47,7 +51,7 @@ void log_state(const char* fmt, ...) {
     __android_log_print(ANDROID_LOG_INFO, "WuwaHook", "%s", buf);
 
     if (g_statePath[0]) {
-        FILE* f = fopen(g_statePath, g_statePath[0] ? "a" : "w");
+        FILE* f = fopen(g_statePath, "a");
         if (f) {
             fprintf(f, "%s\n", buf);
             fclose(f);
@@ -55,25 +59,23 @@ void log_state(const char* fmt, ...) {
     }
 }
 
-// 派生 anti_fade 系列路径：statePath 最后一个 '/' 之前的部分 + 新文件名
-void derive_antifade_paths() {
+// 派生开关文件路径：statePath 最后一级目录 + 新文件名
+void derive_paths() {
     const char* slash = strrchr(g_statePath, '/');
     if (!slash) return;
-    size_t base = slash - g_statePath;               // 目录长度
-    auto join = [&](char* dst, const char* name, size_t cap) {
-        snprintf(dst, cap, "%.*s/%s", (int)base, g_statePath, name);
+    size_t base = (size_t)(slash - g_statePath);
+    auto join = [&](char* dst, const char* name) {
+        snprintf(dst, 512, "%.*s/%s", (int)base, g_statePath, name);
     };
-    join(g_antiFadePath, "anti_fade", sizeof g_antiFadePath);
-    join(g_antiFadeGlobalPath, "anti_fade_global", sizeof g_antiFadeGlobalPath);
-    join(g_antiFadeCharPath, "anti_fade_char", sizeof g_antiFadeCharPath);
-    join(g_currentCharPath, "current_char", sizeof g_currentCharPath);
-    join(g_charListPath, "char_list", sizeof g_charListPath);
-    g_paths_ready = 1;
+    join(g_antiFadePath, "anti_fade");
+    join(g_antiFadeGlobalPath, "anti_fade_global");
+    join(g_hideUidPath, "hide_uid");
+    join(g_currentCharPath, "current_char");
+    join(g_charListPath, "char_list");
+    g_paths_ready.store(1);
 }
 
-// 安装线程主体：委托给逆向还原的完整安装器（wuwa_hook_installer.cpp）
-// —— libUE4 基址解析 / ANativeWindow_setFrameRate / Tick hook /
-//    score hook / pace_patch / r.Kuro.* cvar 写入 / ui_spoof。
+// 安装线程主体：委托给 wuwa_hook_installer.cpp
 void* installer_main(void*) {
     return wuwa_installer_main();
 }
@@ -82,71 +84,60 @@ void* installer_main(void*) {
 
 extern "C" {
 
-// —— JNI 导出（签名与 v2.0.4 一致）——
+// —— JNI 导出（类 NativeBridge，方法 nativeSetConfigPaths / nativeShutdown）——
 JNIEXPORT void JNICALL
-Java_com_momodening_mc_hook_MainHook_setConfigPaths(
+Java_com_momodening_mc_hook_NativeBridge_nativeSetConfigPaths(
         JNIEnv* env, jobject /*thiz*/,
         jstring state, jstring flag, jstring mode,
         jstring native120, jstring targetFps) {
 
-    auto cstr = [&](jstring s, char* dst, size_t cap) {
+    auto cstr = [&](jstring s, char* dst) {
         if (!s) return;
         const char* p = env->GetStringUTFChars(s, nullptr);
-        if (p) { snprintf(dst, cap, "%s", p); env->ReleaseStringUTFChars(s, p); }
+        if (p) {
+            snprintf(dst, 512, "%s", p);
+            env->ReleaseStringUTFChars(s, p);
+        }
     };
-    cstr(state, g_statePath, sizeof g_statePath);
-    cstr(flag, g_flagPath, sizeof g_flagPath);
-    cstr(mode, g_modePath, sizeof g_modePath);
-    cstr(native120, g_native120Path, sizeof g_native120Path);
-    cstr(targetFps, g_targetFpsPath, sizeof g_targetFpsPath);
+    cstr(state, g_statePath);
+    cstr(flag, g_flagPath);
+    cstr(mode, g_modePath);
+    cstr(native120, g_native120Path);
+    cstr(targetFps, g_targetFpsPath);
 
-    if (g_statePath[0]) derive_antifade_paths();
+    if (g_statePath[0]) derive_paths();
 
-    // 一次性启动安装线程（对标 __aarch64_swp1_acq_rel 的原子置位）
-    if (!__atomic_exchange_n(&g_started, 1, __ATOMIC_ACQ_REL)) {
+    // 一次性启动安装线程
+    if (g_started.exchange(1) == 0) {
         pthread_t t;
         if (pthread_create(&t, nullptr, installer_main, nullptr) == 0) {
             pthread_detach(t);
+        } else {
+            log_state("FAIL: pthread_create installer");
         }
     }
 }
 
 JNIEXPORT void JNICALL
-Java_com_momodening_mc_hook_MainHook_shutdown() {
-    g_stop = 1;
+Java_com_momodening_mc_hook_NativeBridge_nativeShutdown(JNIEnv* /*env*/, jobject /*thiz*/) {
+    g_stop.store(1);
 }
 
-// —— v2.0.4 导出面（供宿主/其他 .so 调用）——
+// —— 调试用 trampoline（v2.0.4 导出面，未被安装器启用）——
 
-// UI 设备信息伪造入口：填充 Build vendor/model/brand 探针结果
-__attribute__((visibility("default")))
-void rt_ui_spoof_fill_device(void* entry) {
-    // v2.0.4 实现：12 个 rt_probe 槽回填 supported 设备字段
-    // entry 为 {vendor, model, brand} 结构指针
-    log_state("rt_ui_spoof_fill_device %p", entry);
-}
-
-__attribute__((visibility("default")))
-void* rt_ui_spoof_device_entry() { return nullptr; }
-__attribute__((visibility("default")))
-void* rt_ui_spoof_vendor_entry() { return nullptr; }
-__attribute__((visibility("default")))
-void* rt_ui_spoof_supported_entry() { return nullptr; }
-__attribute__((visibility("default")))
-void* rt_ui_spoof_supported_type_entry() { return nullptr; }
-
-// tick trampoline 对标：先 tick_cb 再尾调原函数
 static void (*g_tick_ret)() = nullptr;
 
 __attribute__((visibility("default")))
 void tick_cb() {
-    // 周期性刷新：重读 targetFps / anti_fade 配置
     int fps = 60;
     if (g_targetFpsPath[0]) {
         FILE* f = fopen(g_targetFpsPath, "r");
-        (void)fscanf(f, "%d", &fps); fclose(f);
+        if (f) {
+            if (fscanf(f, "%d", &fps) != 1) fps = 60;
+            fclose(f);
+        }
     }
-    log_state("tick: fps=%d antifade=%d", fps, access(g_antiFadePath, F_OK) == 0);
+    log_state("tick: fps=%d antifade=%d", fps, access(g_antiFadePath, F_OK) == 0 ? 1 : 0);
 }
 
 __attribute__((visibility("default")))
@@ -155,14 +146,13 @@ void tick_trampoline() {
     if (g_tick_ret) g_tick_ret();
 }
 
-// console trampoline 对标：钩 UE 的 vsnprintf/console 输出
 static void (*g_console_ret)(const char*, ...) = nullptr;
 
 __attribute__((visibility("default")))
 void console_cb(const char* fmt, ...) {
+    char buf[1024];
     va_list ap;
     va_start(ap, fmt);
-    char buf[1024];
     vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
     __android_log_print(ANDROID_LOG_INFO, "WuwaHook", "[console] %s", buf);
@@ -170,14 +160,15 @@ void console_cb(const char* fmt, ...) {
 
 __attribute__((visibility("default")))
 void console_trampoline(const char* fmt, ...) {
+    // va_list 不能直接传给可变参数函数（否则被调方 va_start 读到垃圾），
+    // 这里统一走 console_cb 的格式化路径，不再转发给原函数。
+    char buf[1024];
     va_list ap;
     va_start(ap, fmt);
-    console_cb(fmt, ap);
+    vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
-    if (g_console_ret) {
-        // 尾调原函数（简化：仅转发格式串）
-        g_console_ret(fmt);
-    }
+    __android_log_print(ANDROID_LOG_INFO, "WuwaHook", "[console] %s", buf);
+    if (g_console_ret) g_console_ret("%s", buf);
 }
 
 } // extern "C"

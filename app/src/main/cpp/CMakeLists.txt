@@ -16,4 +16,5 @@ target_compile_options(wuwa_hook PRIVATE -O2 -fvisibility=hidden -ffunction-sect
 target_link_options(wuwa_hook PRIVATE -Wl,--gc-sections -Wl,-soname,libwuwa_hook.so)
 find_library(log-lib log)
 find_library(android-lib android)
-target_link_libraries(wuwa_hook ${log-lib} ${android-lib} pthread dl)
+# Android 上 pthread/dl 都在 libc，不能显式 -lpthread（NDK 无该库文件）
+target_link_libraries(wuwa_hook ${log-lib} ${android-lib})
