@@ -84,11 +84,47 @@ private fun SettingsScreen(launchGame: () -> Unit) {
     var forceQuality by remember { mutableStateOf(false) }  // 高级画质参数
     var applied by remember { mutableStateOf(false) }
 
+    // Root 授权状态（对标原版 access.isRootAvailable / 重新检测并申请授权）
+    var rootStatus by remember { mutableStateOf<RootDetector.RootStatus?>(null) }
+    var checkingRoot by remember { mutableStateOf(false) }
+
+    fun authorize() {
+        checkingRoot = true
+        Thread {
+            rootStatus = RootDetector.detect()
+            checkingRoot = false
+        }.start()
+    }
+
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("鸣潮画质助手", style = MaterialTheme.typography.headlineMedium)
+
+        // —— Root 授权（对标原版 access 流程）——
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val st = rootStatus
+            Text(
+                when {
+                    checkingRoot -> "检测中…"
+                    st == null -> "Root：未检测"
+                    st.granted -> "Root：${st.manager.displayName} ${st.version ?: ""}（SELinux ${st.selinux ?: "?"}）"
+                    st.installedNotGranted -> "Root：${st.manager.displayName}（已安装未授权）"
+                    else -> "Root：未检测到"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                onClick = { authorize() },
+                enabled = !checkingRoot,
+            ) { Text(if (checkingRoot) "检测中" else "重新检测并申请授权") }
+        }
 
         // —— 帧率 ——
         Text("帧率上限 ${fps}fps（30–120，原生 120 需 native120 通道）",

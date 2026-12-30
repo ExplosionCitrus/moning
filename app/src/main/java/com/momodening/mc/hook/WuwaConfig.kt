@@ -57,19 +57,32 @@ object WuwaConfig {
         return text.substring(0, idx + section.length) + patched + text.substring(secEnd)
     }
 
-    /** 通道一：写 FrameRateLimit，带回读校验。 */
+    /** 通道一：写 FrameRateLimit，带回读校验；直写失败走 Root 兜底。 */
     fun writeFpsLimit(settings: Settings, ini: File): Boolean {
         if (!ini.exists()) return false
         val limit = "${settings.fps}.000000"
         var text = ini.readText()
         text = patchSection(text, "[/Script/Engine.GameUserSettings]", limit)
         text = patchSection(text, "[/Script/HTGame.HTGameSettings]", limit)
-        ini.writeText(text)
 
-        val ok = Regex("^FrameRateLimit=${settings.fps}\\.000000$", RegexOption.MULTILINE)
-            .containsMatchIn(ini.readText())
-        if (!ok) Log.e(TAG, "WUWA_FPS_VERIFY_FAILED $ini")
-        return ok
+        val direct = try {
+            ini.writeText(text)
+            Regex("^FrameRateLimit=${settings.fps}\\.000000$", RegexOption.MULTILINE)
+                .containsMatchIn(ini.readText())
+        } catch (_: Exception) {
+            false
+        }
+        if (direct) return true
+
+        // Root 兜底：su 写 + 回读校验
+        val rootOk = RootDetector.suWriteText(ini.absolutePath, text)
+        if (rootOk) {
+            val readBack = RootDetector.suReadText(ini.absolutePath)
+            return Regex("^FrameRateLimit=${settings.fps}\\.000000$", RegexOption.MULTILINE)
+                .containsMatchIn(readBack ?: "")
+        }
+        Log.e(TAG, "WUWA_FPS_VERIFY_FAILED $ini")
+        return false
     }
 
     /** 复制预设资产到工作目录。 */
