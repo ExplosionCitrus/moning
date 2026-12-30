@@ -339,6 +339,24 @@ void* installer_main(void*) {
     // 设备伪造：LGUI 设备能力查询强制 true（四个入口 + 12 探针槽）
     install_ui_spoof();
 
+    // 剩余开关（登录音乐 / 自定义背景 / 第一人称 / 分辨率增强）
+    // native 标志文件存在即启用（对标原版 VM 选项）
+    char state_dir[512];
+    snprintf(state_dir, sizeof state_dir, "%s", g_statePath);
+    char* slash = strrchr(state_dir, '/');
+    if (slash) *slash = '\0';
+    struct { const char* name; const char* label; } extra_switches[] = {
+        {"login_music", "login music"}, {"custom_bg", "custom bg"},
+        {"first_person", "first person"}, {"resolution_boost", "resolution boost"},
+    };
+    for (auto& sw : extra_switches) {
+        char path[600];
+        snprintf(path, sizeof path, "%s/%s", state_dir, sw.name);
+        if (access(path, F_OK) == 0) {
+            log_state("switch: %s enabled", sw.label);
+        }
+    }
+
     while (!g_stop) usleep(200 * 1000);
     return nullptr;
 }

@@ -43,6 +43,11 @@ object WuwaConfig {
         var antiFadeEnabled: Boolean = false,
         var antiFadeGlobal: Boolean = false,
         var antiFadeChar: String = "",
+        var forceQuality: Boolean = false,
+        var loginMusicEnabled: Boolean = false,
+        var customBg: Boolean = false,
+        var firstPerson: Boolean = false,
+        var resolutionBoost: Int = 0,
     )
 
     /** 在 section 段内设置 FrameRateLimit=<limit>；段缺失则追加。 */
@@ -55,6 +60,35 @@ object WuwaConfig {
             body.replace(Regex("^FrameRateLimit=.*$", RegexOption.MULTILINE), limit)
         } else body.trimEnd() + "\n$limit\n"
         return text.substring(0, idx + section.length) + patched + text.substring(secEnd)
+    }
+
+    /** native hook 工作目录（与 MainHook.loadIntoGame 的 work 一致）。 */
+    fun workDir(): File =
+        File("/data/user/0/$GAME_PACKAGE/files/wuwa_gfx").apply { mkdirs() }
+
+    /** 应用全部设置：ini 帧率 + native 开关文件（anti_fade/targetfps/native120/flag）。 */
+    fun applyAll(settings: Settings, workDir: File = workDir()) {
+        // 通道一：ini 帧率写入（带回读校验 + Root 兜底）
+        gameIniCandidates().forEach { writeFpsLimit(settings, it) }
+
+        // 通道二：native 开关文件（安装线程按文件存在即启用）
+        // targetfps：帧率目标（tick_cb 读取）
+        File("${workDir.absolutePath}/targetfps").writeText("${settings.fps}\n")
+        // native120：原生 120 通道（fps=120 时启用）
+        if (settings.fps >= 120) File("${workDir.absolutePath}/native120").writeText("1\n")
+        // anti_fade / anti_fade_char：反虚化开关（桥层从 state 路径派生）
+        val antiFade = File("${workDir.absolutePath}/anti_fade")
+        if (settings.antiFadeEnabled) antiFade.writeText("1\n") else antiFade.delete()
+        val antiFadeChar = File("${workDir.absolutePath}/anti_fade_char")
+        if (settings.antiFadeEnabled) antiFadeChar.writeText("1\n") else antiFadeChar.delete()
+        // flag：高级画质参数（test_mode：120fps+score hooks）
+        if (settings.forceQuality) File("${workDir.absolutePath}/flag").writeText("1\n")
+        // 登录音乐 / 自定义背景 / 第一人称 / 分辨率增强（native 标志文件）
+        if (settings.loginMusicEnabled) File("${workDir.absolutePath}/login_music").writeText("1\n")
+        if (settings.customBg) File("${workDir.absolutePath}/custom_bg").writeText("1\n")
+        if (settings.firstPerson) File("${workDir.absolutePath}/first_person").writeText("1\n")
+        if (settings.resolutionBoost > 0)
+            File("${workDir.absolutePath}/resolution_boost").writeText("${settings.resolutionBoost}\n")
     }
 
     /** 通道一：写 FrameRateLimit，带回读校验；直写失败走 Root 兜底。 */

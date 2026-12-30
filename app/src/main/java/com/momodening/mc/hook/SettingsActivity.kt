@@ -84,10 +84,6 @@ private fun SettingsScreen(launchGame: () -> Unit) {
     var forceQuality by remember { mutableStateOf(false) }  // 高级画质参数
     var applied by remember { mutableStateOf(false) }
 
-    // MOD 素材库（对标 PcMods 选择管理）
-    var selectedMods by remember { mutableStateOf(listOf<PcMods.PcSelection>()) }
-    var modConflict by remember { mutableStateOf<PcMods.Conflict?>(null) }
-
     // Root 授权状态（对标原版 access.isRootAvailable / 重新检测并申请授权）
     var rootStatus by remember { mutableStateOf<RootDetector.RootStatus?>(null) }
     var checkingRoot by remember { mutableStateOf(false) }
@@ -168,46 +164,25 @@ private fun SettingsScreen(launchGame: () -> Unit) {
         SwitchRow("第一人称", firstPerson) { firstPerson = it }
         SwitchRow("启用高级画质参数", forceQuality) { forceQuality = it }
 
-        // —— MOD 素材库（对标 PcMods 选择 + 冲突检测）——
-        Text("MOD 素材库（最多两套，桃月流羽需单独）",
-            style = MaterialTheme.typography.titleMedium)
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            PcMods.builtIns.forEach { mod ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(mod.title, modifier = Modifier.weight(1f))
-                    Switch(
-                        checked = selectedMods.any { it.id == mod.id },
-                        onCheckedChange = { on ->
-                            selectedMods = PcMods.toggle(selectedMods, mod)
-                            // 冲突在打包时检查（对标 PcMods.pack），此处仅提示
-                            modConflict = PcMods.conflict(selectedMods)
-                            if (!on) modConflict = PcMods.conflict(selectedMods)
-                        },
-                    )
-                }
-            }
-            modConflict?.let {
-                Text("⚠ ${it.zh}", style = MaterialTheme.typography.bodySmall)
-            }
-        }
-
         // —— 操作按钮 ——
         Button(
             onClick = {
                 val s = WuwaConfig.Settings(
                     fps = fps, preset = preset,
                     antiFadeEnabled = antiFade, antiFadeGlobal = antiFadeGlobal,
+                    forceQuality = forceQuality,
+                    loginMusicEnabled = loginMusic,
+                    customBg = customBg,
+                    firstPerson = firstPerson,
+                    resolutionBoost = resolutionBoost,
                 )
-                WuwaConfig.gameIniCandidates().forEach { WuwaConfig.writeFpsLimit(s, it) }
+                // 双通道：ini 帧率 + native 开关文件（anti_fade/targetfps/native120/flag）
+                WuwaConfig.applyAll(s)
                 applied = true
             },
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(if (applied) "已应用（ini 已写，hook 待游戏进程）" else "应用设置")
+            Text(if (applied) "已应用（ini + native 开关均已写）" else "应用设置")
         }
 
         Button(
